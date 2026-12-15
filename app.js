@@ -165,22 +165,56 @@ function refreshLinkedNames(){
  }
  if(changed)persist()
 }
+let sourceStatus='正在读取项目…'
+function projectName(input){
+ const name=input.value.trim(),kind=input.parentElement.querySelector('.project-kind')?.value
+ return !kind||!name?name:'【'+kind+'】'+name.replace(/^【(家装|工装)】/,'').trim()
+}
 function installProjectPicker(inputId,manager){
  const input=$(inputId),select=document.createElement('select')
  select.className='source-picker'
  select.setAttribute('aria-label',manager?'关联已有项目':'关联流程或设计项目')
- select.hidden=true
- input.parentElement.after(select)
- function refresh(){
-  const term=input.value.trim().toLowerCase()
-  select.replaceChildren(new Option('关联项目…',''))
-  for(const s of sources){
-   if(s.name.toLowerCase().includes(term))select.add(new Option(s.name+' · '+s.source,s.id))
+ const kind=el('select','project-kind')
+ kind.setAttribute('aria-label','项目类型')
+ for(const label of ['不分类','家装','工装'])kind.add(new Option(label,label==='不分类'?'':label))
+ input.before(kind)
+ const create=el('button','sync-project','同步创建到流程管理和设计阶段')
+ create.type='button'
+ input.parentElement.after(create,select)
+ create.onclick=()=>{
+  const name=projectName(input)
+  if(!input.value.trim()||name.length>60){input.focus();toast('请输入项目名称，含分类最多 60 字');return}
+  if(projectNames().includes(name)||sources.some(s=>s.name===name)){toast('已有同名项目，请直接选择');return}
+  if(projectNames().length>=1000){toast('当前看板项目最多 1000 个');return}
+  const request=crypto.randomUUID(),board=activeBoard
+  create.disabled=true
+  const timer=setTimeout(()=>finish('未收到确认，请刷新检查项目列表'),8000)
+  function finish(error){
+   clearTimeout(timer);window.removeEventListener('message',receive);create.disabled=false
+   if(error)toast(error)
   }
-  select.hidden=!sources.length
+  function receive(e){
+   if(e.source!==parent||e.origin!=='https://sange0613.github.io'||e.data?.type!=='liubai-suite:created'||e.data.request!==request)return
+   finish(e.data.error)
+   if(!e.data.project)return
+   board.projectOptions=[...new Set([...(board.projectOptions||[]),name])]
+   setLink(board,e.data.project);persist()
+   if(board!==activeBoard)return
+   input.value='';kind.value=''
+   if(manager)renderProjectManager()
+   else{draftSource=e.data.project;draftProject=name;renderProjectOptions()}
+   refresh();toast('已创建项目，排期可在流程管理中填写')
+  }
+  window.addEventListener('message',receive)
+  parent.postMessage({type:'liubai-suite:create-project',name,request},'https://sange0613.github.io')
+ }
+ function refresh(){
+  select.replaceChildren(new Option(sources.length?'选择已有项目 · '+sources.length:'暂无可选项目 · '+sourceStatus,''))
+  for(const s of sources)select.add(new Option(s.name+' · '+s.source,s.id))
+  select.disabled=!sources.length
  }
  input.addEventListener('input',refresh)
- input.closest('dialog').addEventListener('close',()=>{input.value='';refresh()})
+ input.closest('dialog').addEventListener('close',()=>{input.value='';kind.value='';refresh()})
  select.onchange=()=>{
   const picked=sources.find(s=>s.id===select.value)
   if(!picked)return
@@ -207,6 +241,7 @@ if(parent!==window&&new URLSearchParams(location.search).has('suite')){
  const refreshManager=installProjectPicker('manager-project-name',true)
  window.addEventListener('message',event=>{
   if(event.origin!==origin||event.source!==parent||event.data?.type!=='liubai-suite:projects'||!Array.isArray(event.data.projects))return
+  sourceStatus=event.data.status||'暂无项目'
   sources=event.data.projects.filter(s=>s&&typeof s.id==='string'&&typeof s.name==='string'&&s.name)
   refreshEditor();refreshManager();refreshLinkedNames()
  })
@@ -220,7 +255,7 @@ function renderProjectOptions(){
  const selected=$('selected-project');selected.replaceChildren();if(draftProject){const chip=el('span','project-chip',`▱ ${draftProject}${draftSource||linked(draftProject)?" · 已关联":""}`);const remove=el('button','tag-remove','×');remove.type='button';remove.setAttribute('aria-label',`移除项目：${draftProject}`);remove.onclick=()=>{draftSource=null;draftProject='';renderProjectOptions();};chip.append(remove);selected.append(chip);}
  const list=$('project-options');list.replaceChildren();const suggestions=$('project-suggestions');suggestions.replaceChildren();for(const name of projectNames().reverse()){const o=el('option');o.value=name;list.append(o);if(name===draftProject)continue;const button=el('button','project-chip',`▱ ${name}`);button.type='button';button.title=name;button.setAttribute('aria-label',`选择项目：${name}`);button.onclick=()=>{draftSource=null;draftProject=name;$('project-input').value='';renderProjectOptions();};suggestions.append(button);}
 }
-function addProject(){const input=$('project-input');const name=input.value.trim();if(!name)return true;if(name.length>60){toast('项目名称最多 60 个字');return false;}const names=projectNames();if(!names.includes(name)){if(names.length>=1000){toast('当前看板项目最多 1000 个');return false;}activeBoard.projectOptions=[...names,name];persist();}draftSource=null;draftProject=name;input.value='';renderProjectOptions();input.focus();return true;}
+function addProject(){const input=$('project-input');const name=projectName(input);if(!name)return true;if(name.length>60){toast('项目名称最多 60 个字');return false;}const names=projectNames();if(!names.includes(name)){if(names.length>=1000){toast('当前看板项目最多 1000 个');return false;}activeBoard.projectOptions=[...names,name];persist();}draftSource=null;draftProject=name;input.value='';renderProjectOptions();input.focus();return true;}
 $('add-project').onclick=addProject;$('project-input').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();addProject();}};
 function fillFilter(id,allLabel,noneLabel,names){const select=$(id);const current=select.value;select.replaceChildren();for(const [value,label] of [['',allLabel],['none',noneLabel],...names.map(n=>['value:'+n,n])]){const o=el('option','',label);o.value=value;select.append(o);}select.value=[...select.options].some(o=>o.value===current)?current:'';select.classList.toggle('has-filter',!!select.value);}
 function renderFilters(){fillFilter('project-filter','全部项目','未设置项目',projectNames());fillFilter('tag-filter','全部标签','无标签',[...new Set([...(activeBoard.tagOptions||[]),...tasks.flatMap(t=>t.tags||[])])]);}
@@ -232,7 +267,7 @@ function adjustProjectFilter(oldName,newName){if($('project-filter').value!=='va
 function renameProject(oldName,value){const name=value.trim();if(!name){toast('项目名称不能为空');return;}if(name.length>60){toast('项目名称最多 60 个字');return;}if(name===oldName)return;if(projectNames().includes(name)){toast('已有同名项目，请使用其他名称');return;}if(linked(oldName)&&!confirm('在待办中改名会解除项目关联，不会修改来源项目。继续吗？'))return;const items=tasks.filter(t=>t.project===oldName);const previousLinks=activeBoard.projectLinks;setLink(activeBoard,null,oldName);const previous=[...projectNames()];activeBoard.projectOptions=previous.map(p=>p===oldName?name:p);items.forEach(t=>t.project=name);if(draftProject===oldName)draftProject=name;adjustProjectFilter(oldName,name);persist();renderProjectManager();toast(`已同步更新 ${items.length} 张卡片`,()=>{activeBoard.projectLinks=previousLinks;activeBoard.projectOptions=previous;items.forEach(t=>t.project=oldName);if(draftProject===name)draftProject=oldName;adjustProjectFilter(name,oldName);persist();if($('project-manager').open)renderProjectManager();});}
 function deleteProject(name){const items=tasks.filter(t=>t.project===name);if(!confirm(`删除项目「${name}」？${items.length?`其中 ${items.length} 张卡片将变为未设置项目，卡片内容和标签会保留。`:'卡片内容不会删除。'}`))return;const previousLinks=activeBoard.projectLinks;setLink(activeBoard,null,name);const previous=[...projectNames()];activeBoard.projectOptions=previous.filter(p=>p!==name);items.forEach(t=>t.project='');if(draftProject===name)draftProject='';adjustProjectFilter(name,'');persist();renderProjectManager();toast('项目已删除，卡片内容已保留',()=>{activeBoard.projectLinks=previousLinks;activeBoard.projectOptions=previous;items.forEach(t=>t.project=name);persist();if($('project-manager').open)renderProjectManager();});}
 $('manage-projects').onclick=()=>{$('board-settings').open=false;renderProjectManager();$('manager-project-name').value='';$('project-manager').showModal();};$('project-manager-close').onclick=()=>$('project-manager').close();
-function createManagedProject(){const input=$('manager-project-name');const name=input.value.trim();if(!name)return;if(name.length>60){toast('项目名称最多 60 个字');return;}if(projectNames().includes(name)){toast('项目已存在，可直接使用');return;}if(projectNames().length>=1000){toast('当前看板项目最多 1000 个');return;}activeBoard.projectOptions=[...projectNames(),name];persist();renderProjectManager();input.value='';input.focus();}
+function createManagedProject(){const input=$('manager-project-name');const name=projectName(input);if(!name)return;if(name.length>60){toast('项目名称最多 60 个字');return;}if(projectNames().includes(name)){toast('项目已存在，可直接使用');return;}if(projectNames().length>=1000){toast('当前看板项目最多 1000 个');return;}activeBoard.projectOptions=[...projectNames(),name];persist();renderProjectManager();input.value='';input.focus();}
 $('manager-add-project').onclick=createManagedProject;$('manager-project-name').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();createManagedProject();}};
 
 const HEADER_LABEL_KEY='liubai-header-label';
