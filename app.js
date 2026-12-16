@@ -181,6 +181,20 @@ function installProjectPicker(inputId,manager){
  const create=el('button','sync-project','同步创建到流程管理和设计阶段')
  create.type='button'
  input.parentElement.after(create,select)
+ const row=input.parentElement,add=row.querySelector('button')
+ const phone=matchMedia('(max-width: 600px)')
+ const original={placeholder:input.placeholder,add:add.textContent,create:create.textContent}
+ function layout(){
+  row.classList.toggle('phone-project',phone.matches)
+  input.placeholder=phone.matches?'项目名称':original.placeholder
+  add.textContent=phone.matches?'仅添加到待办':original.add
+  create.textContent=phone.matches?'同步创建':original.create
+  create.setAttribute('aria-label',original.create)
+  if(phone.matches)row.append(create)
+  else row.after(create)
+ }
+ phone.addEventListener('change',layout)
+ layout()
  create.onclick=()=>{
   const name=projectName(input)
   if(!input.value.trim()||name.length>60){input.focus();toast('请输入项目名称，含分类最多 60 字');return}
