@@ -125,7 +125,10 @@ window.liubaiSuiteAdapter={
   render();queueMicrotask(refreshLinkedNames);
  },
  busy:()=>Boolean(dragged||document.querySelector('dialog[open]')),
- subscribe:listener=>window.addEventListener('liubai-workspace-change',listener),
+ subscribe:listener=>{
+  window.addEventListener('liubai-workspace-change',listener)
+  window.liubaiSuiteAdapter.listening=true
+ },
  status:message=>{$('saved').textContent='● '+message;}
 };
 window.dispatchEvent(new Event('liubai-suite-adapter-ready'));
@@ -265,12 +268,22 @@ function installProjectPicker(inputId,manager){
 }
 if(parent!==window&&new URLSearchParams(location.search).has('suite')){
  const origin='https://sange0613.github.io'
+ let workspaceReady=false
+ window.addEventListener('message',event=>{
+  if(event.origin===origin&&event.source===parent&&event.data?.type==='liubai-suite:state'&&window.liubaiSuiteAdapter.listening){
+   workspaceReady=true
+  }
+ })
  window.addEventListener('message',event=>{
   if(event.origin!==origin||event.source!==parent||event.data?.type!=='liubai-suite:open-task')return
   const {board,id}=event.data
-  let tries=0
+  let tries=0,waiting=0
   function locate(){
    if(document.querySelector('dialog[open]'))return
+   if(!workspaceReady){
+    if(++waiting<100)return setTimeout(locate,150)
+    return toast('待办数据尚未就绪，请刷新后重试')
+   }
    if(typeof event.data.projectId==='string'){
     const source=sources.find(item=>item.id===event.data.projectId)
     const dest=workspace.boards.find(b=>b.id===(board||activeBoard.id)&&!isTrashBoard(b))
