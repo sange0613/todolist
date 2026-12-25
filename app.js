@@ -203,20 +203,26 @@ function installProjectPicker(inputId,manager){
  kind.setAttribute('aria-label','项目类型')
  for(const label of ['不分类','家装','工装'])kind.add(new Option(label,label==='不分类'?'':label))
  input.before(kind)
- const create=el('button','sync-project','同步创建到流程管理和设计阶段')
+ const create=el('button','sync-project primary','联动创建')
  create.type='button'
  input.parentElement.after(create,select)
  const row=input.parentElement,add=row.querySelector('button')
  const phone=matchMedia('(max-width: 600px)')
- const original={placeholder:input.placeholder,add:add.textContent,create:create.textContent}
+ const original={placeholder:input.placeholder}
+ create.title='同时加入待办、项目流程和甘特图'
+ add.classList.remove('primary')
+ input.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||e.isComposing||!input.value.trim())return
+  e.preventDefault();e.stopImmediatePropagation()
+  if(!manager&&projectNames().includes(projectName(input)))add.click()
+  else create.click()
+ },true)
  function layout(){
   row.classList.toggle('phone-project',phone.matches)
   input.placeholder=phone.matches?'项目名称':original.placeholder
-  add.textContent=phone.matches?'仅添加到待办':original.add
-  create.textContent=phone.matches?'同步创建':original.create
-  create.setAttribute('aria-label',original.create)
-  if(phone.matches)row.append(create)
-  else row.after(create)
+  add.textContent='仅待办'
+  create.setAttribute('aria-label','联动创建项目')
+  row.append(create)
  }
  phone.addEventListener('change',layout)
  layout()
@@ -319,13 +325,58 @@ if(parent!==window&&new URLSearchParams(location.search).has('suite')){
   }
   locate()
  })
+ const pendingSteps=new Map()
+ function renderSteps(){
+  const now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-')
+  const entries=sources.flatMap(source=>(source.work||[]).map(work=>({source,work})))
+   .sort((a,b)=>(a.work.due||'9999').localeCompare(b.work.due||'9999'))
+  const list=$('current-steps')
+  list.replaceChildren()
+  $('project-work').hidden=!entries.length
+  $('step-count').textContent=String(entries.length)
+  for(const {source,work} of entries){
+   const key=JSON.stringify([source.id,work.flowId,work.stageId,work.taskId])
+   const row=el('div','flow-step'),check=el('button','step-check','○')
+   check.setAttribute('aria-label','完成 '+source.name+' · '+work.text)
+   check.disabled=source.cached||pendingSteps.has(key)
+   check.title=source.cached?'等待最新流程':'完成这项流程任务'
+   check.onclick=()=>{
+    if(check.disabled)return
+    const request=crypto.randomUUID()
+    check.disabled=true
+    check.textContent='…'
+    pendingSteps.set(key,request)
+    const timer=setTimeout(()=>finish('请检查最新流程进度后再试'),9000)
+    function finish(error){
+     clearTimeout(timer)
+     window.removeEventListener('message',receive)
+     pendingSteps.delete(key)
+     if(error){toast(error);renderSteps();return}
+     check.textContent='✓'
+     toast('已记录，进度跟随项目流程更新')
+    }
+    function receive(e){
+     if(e.source===parent&&e.origin===origin&&e.data?.type==='liubai-suite:step-result'&&e.data.request===request)finish(e.data.error)
+    }
+    window.addEventListener('message',receive)
+    parent.postMessage({type:'liubai-suite:finish-step',id:source.id,request,work},origin)
+   }
+   const open=el('button','step-name')
+   open.title='查看项目排期 · '+work.text
+   open.append(el('strong','',work.text),el('small','',source.name+(work.text===work.stage?'':' · '+work.stage)))
+   open.onclick=()=>parent.postMessage({type:'liubai-suite:locate',id:source.id},origin)
+   const due=el('time',work.due&&work.due<today?'late':'',!work.due?'待排期':work.due===today?'今天':work.due.slice(5))
+   row.append(check,open,due)
+   list.append(row)
+  }
+ }
  const refreshEditor=installProjectPicker('project-input',false)
  const refreshManager=installProjectPicker('manager-project-name',true)
  window.addEventListener('message',event=>{
   if(event.origin!==origin||event.source!==parent||event.data?.type!=='liubai-suite:projects'||!Array.isArray(event.data.projects))return
   sourceStatus=event.data.status||'暂无项目'
   sources=event.data.projects.filter(s=>s&&typeof s.id==='string'&&typeof s.name==='string'&&s.name)
-  refreshEditor();refreshManager();refreshLinkedNames()
+  renderSteps();refreshEditor();refreshManager();refreshLinkedNames()
  })
  for(const dialog of [$('editor'),$('project-manager')]){
   dialog.addEventListener('close',()=>queueMicrotask(refreshLinkedNames))
