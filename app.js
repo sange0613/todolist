@@ -128,9 +128,17 @@ window.liubaiSuiteAdapter={
  subscribe:listener=>{
   window.addEventListener('liubai-workspace-change',listener)
   window.liubaiSuiteAdapter.listening=true
+  if(editedDuringLoad)listener()
  },
  status:message=>{$('saved').textContent='● '+message;}
 };
+// A slow module download must not turn an early edit into a stale startup seed.
+const openingSnapshot=window.liubaiSuiteAdapter.seed()
+let editedDuringLoad=false
+window.addEventListener('liubai-workspace-change',()=>{
+ if(!window.liubaiSuiteAdapter.listening)editedDuringLoad=true
+},{once:true})
+window.liubaiSuiteAdapter.seed=()=>openingSnapshot
 window.dispatchEvent(new Event('liubai-suite-adapter-ready'));
 
 function renderTheme(){const dark=document.documentElement.dataset.theme==='dark';$('theme-toggle').textContent=dark?'☀ 浅色':'☾ 暗黑';$('theme-toggle').setAttribute('aria-label',dark?'切换到浅色模式':'切换到暗黑模式');document.querySelector('meta[name="theme-color"]').content=dark?'#191919':'#f7f8f5';}
