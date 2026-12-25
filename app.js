@@ -63,7 +63,7 @@ function render(){updateSearchControl();const offsets=new Map([...$('board').que
  if(t.project.startsWith('【家装】'))badge.style.setProperty('--project-hue','155')
  if(t.project.startsWith('【工装】'))badge.style.setProperty('--project-hue','215')
  if(linked(t.project)){
-  badge.setAttribute('role','button');badge.tabIndex=0;badge.title='查看项目 · '+t.project
+  badge.setAttribute('role','button');badge.tabIndex=0;badge.title='查看排期或流程 · '+t.project
   badge.onclick=e=>{
    e.stopPropagation()
    const source=sources.find(s=>linksOf(activeBoard).get(s.id)===t.project)
@@ -271,6 +271,25 @@ if(parent!==window&&new URLSearchParams(location.search).has('suite')){
   let tries=0
   function locate(){
    if(document.querySelector('dialog[open]'))return
+   if(typeof event.data.projectId==='string'){
+    const source=sources.find(item=>item.id===event.data.projectId)
+    const dest=workspace.boards.find(b=>b.id===(board||activeBoard.id)&&!isTrashBoard(b))
+    if(!source||!dest){
+     if(++tries<20)return setTimeout(locate,250)
+     return toast('暂未读取到项目或看板，请检查同步状态')
+    }
+    if(source.completed)return toast('当前任务已完结')
+    const links=linksOf(dest)
+    if([...links].some(([key,name])=>key!==source.id&&name===source.name))
+      return toast('同名项目已关联其他排期，请先在项目管理中核对')
+    if(dest.id!==activeBoard.id)useBoard(dest.id)
+    openEditor(null)
+    const picker=$('editor').querySelector('.source-picker')
+    picker.value=source.id
+    picker.dispatchEvent(new Event('change'))
+    if(draftSource?.id!==source.id)$('editor').close()
+    return
+   }
    if(workspace.boards.some(b=>b.id===board&&!isTrashBoard(b)&&b.tasks.some(t=>t.id===id))){
     if(activeBoard.id!==board)useBoard(board)
     openEditor(id)
